@@ -179,27 +179,40 @@
   }
 
   /* ---------------- chart ---------------- */
-  // 推断（待用真实谱面核实）：slide 子节点间隔 = 一拍 / snap；amount 个节点均分 deg→endDeg 的弧。
+  // slide 子节点由 chart.js（移植自 RCE regenerate_slide_notes）预先计算在 n.nodes：
+  // 头节点 time,deg；后续 i=1..amount-1：t=i/amount，间隔=60/bpm/snap 秒，角度按曲率贝塞尔插值。
   function slideIntervalMs(chart, n) {
     var bpm = RC.bpmAt(chart, n.time) || 120;
     var snap = (n.snap && n.snap > 0) ? n.snap : 4;
     return (60000 / bpm) / snap;
   }
   function expandSlide(chart, n) {
-    var amount = Math.max(1, Math.min(64, Math.floor(n.amount || 1)));
-    var total = (n.endDeg == null) ? 0 : shortestDelta(n.deg, n.endDeg);
-    var interval = slideIntervalMs(chart, n);
-    var out = [];
-    for (var k = 0; k < amount; k++) {
-      var f = amount > 1 ? k / (amount - 1) : 0;
-      out.push({
-        type: NOTE.SLIDE, time: n.time + k * interval,
-        deg: RC.norm360(n.deg + total * f),
-        slideType: n.slideType, endDeg: n.endDeg, snap: n.snap, amount: n.amount,
-        slideNode: true, slideIndex: k, slideCount: amount
-      });
+    var nodes = (n.nodes && n.nodes.length) ? n.nodes : null;
+    if (!nodes) {
+      var amount = Math.max(1, Math.min(1024, Math.floor(n.amount || 1)));
+      nodes = [{ time: n.time, deg: n.deg }];
+      var snap = n.snap || 0;
+      if (amount >= 2 && snap > 0) {
+        var bpm = RC.bpmAt(chart, n.time) || 120;
+        var pc = n.prevCurv || 0, nc = n.nextCurv || 0;
+        var endDeg = n.endDeg == null ? n.deg : n.endDeg;
+        for (var k = 1; k < amount; k++) {
+          var t = k / amount;
+          nodes.push({
+            time: RC.roundBankers((n.time / 1000 + (60 / bpm / snap) * k) * 1000),
+            deg: RC.norm360(RC.getYFromX(n.deg, endDeg, pc, nc, t))
+          });
+        }
+      }
     }
-    return out;
+    var count = nodes.length;
+    return nodes.map(function (nd, idx) {
+      return {
+        type: NOTE.SLIDE, time: nd.time, deg: nd.deg,
+        slideType: n.slideType, endDeg: n.endDeg, snap: n.snap, amount: n.amount,
+        slideNode: true, slideIndex: idx, slideCount: count
+      };
+    });
   }
   function setChart(chart, name) {
     S.chart = chart;
@@ -249,12 +262,13 @@
     var counts = { 0: 0, 1: 0, 2: 0, 4: 0, 5: 0, 11: 0 };
     c.notes.forEach(function (n) { if (counts[n.type] === undefined) counts[n.type] = 0; counts[n.type]++; });
     var parts = [];
+    var trailCount = (c.trail && c.trail.length) ? c.trail.length : counts[11];
     if (counts[0]) parts.push('tap ' + counts[0]);
     if (counts[1]) parts.push('flick ' + counts[1]);
     if (counts[2]) parts.push('slide ' + counts[2]);
     if (counts[5]) parts.push('catch ' + counts[5]);
     if (counts[4]) parts.push('rotate ' + counts[4]);
-    if (counts[11]) parts.push('trail ' + counts[11]);
+    if (trailCount) parts.push('trail ' + trailCount);
     if (counts[6]) parts.push('bomb ' + counts[6]);
     if (counts[21]) parts.push('bomb ' + counts[21]);
     var bpm = c.bpms.length ? Math.round(c.bpms[0].bpm) : 120;
@@ -262,10 +276,41 @@
   }
   function setInfo(text) { el.chartInfo.textContent = text; }
 
+  var audioObjectURL = null;
+  function releaseAudioObjectURL() {
+    if (audioObjectURL) {
+      try { URL.revokeObjectURL(audioObjectURL); } catch (e) {}
+      audioObjectURL = null;
+    }
+  }
+  function setAudioSource(url, name, ownObjectURL) {
+    releaseAudioObjectURL();
+    if (ownObjectURL) audioObjectURL = url;
+    var a = ensureAudio();
+    if (name) S.audioName = name;
+    a.src = url;
+    a.load();
+    applyRate();
+    if (bridge && bridge.keepScreenOn) bridge.keepScreenOn(true);
+  }
+  // 统一入口：text / chart.json 文本 / ArrayBuffer(Uint8Array)；支持官方 V2 txt、
+  // RCE chart.json、RCE 归档（.rces/.rce，RCEZ 压缩或 RCE\0 原始，自动取出音频）。
+  function loadChartFromData(data, name) {
+    var res = RC.parseAny(data, name);
+    var chart = res && res.chart;
+    if (!chart || !chart.notes.length) { setInfo('这个谱面里没有可用的音符行'); return; }
+    if (res.audioBytes && res.audioBytes.length) {
+      try {
+        var blob = new Blob([res.audioBytes], { type: res.audioMime || 'audio/mpeg' });
+        var url = URL.createObjectURL(blob);
+        setAudioSource(url, res.audioName || name || '内嵌音频', true);
+        S.audioName = res.audioName || name || '内嵌音频';
+      } catch (e) { setInfo('内嵌音频读取失败: ' + e.message); }
+    }
+    setChart(chart, res.displayName || name || '谱面');
+  }
   function loadChartFromText(text, name) {
-    var chart = RC.parseChart(text);
-    if (!chart.notes.length) { setInfo('这个谱面里没有可用的音符行'); return; }
-    setChart(chart, name);
+    loadChartFromData(text, name);
   }
 
   /* ---------------- judging ---------------- */
@@ -1464,32 +1509,30 @@
       el.banner.style.display = 'none';
       S.chartName = name;
       setInfo('读取谱面中…');
-      if (window.__webChartText != null) {
-        var webTxt = window.__webChartText;
+      if (window.__webChartData != null || window.__webChartText != null) {
+        var webData = window.__webChartData != null ? window.__webChartData : window.__webChartText;
+        window.__webChartData = null;
         window.__webChartText = null;
-        try { loadChartFromText(webTxt, name); }
+        try { loadChartFromData(webData, name); }
         catch (e) { setInfo('谱面解析失败: ' + e.message); }
         return;
       }
       var xhr = new XMLHttpRequest();
       xhr.open('GET', 'https://appassets.local/chart.txt?t=' + Date.now());
+      xhr.responseType = 'arraybuffer';
       xhr.onload = function () {
         if (xhr.status >= 200 && xhr.status < 300) {
-          try { loadChartFromText(xhr.responseText, name); }
+          try { loadChartFromData(xhr.response, name); }
           catch (e) { setInfo('谱面解析失败: ' + e.message); }
         } else setInfo('谱面读取失败（HTTP ' + xhr.status + '）');
       };
       xhr.onerror = function () { setInfo('谱面读取失败（网络层）'); };
       xhr.send();
     } else {
-      var a = ensureAudio();
-      S.audioName = name;
       var url = window.__webAudioURL || ('https://appassets.local/audio?t=' + Date.now());
+      var own = !!window.__webAudioURL;
       window.__webAudioURL = null;
-      a.src = url;
-      a.load();
-      applyRate();
-      if (bridge && bridge.keepScreenOn) bridge.keepScreenOn(true);
+      setAudioSource(url, name, own);
       setInfo((S.chartName || '谱面') + ' · ' + name);
     }
   };
@@ -1581,7 +1624,9 @@
     function pick(kind) {
       var inp = document.createElement('input');
       inp.type = 'file';
-      inp.accept = kind === 'chart' ? '.txt,text/plain' : 'audio/*';
+      inp.accept = kind === 'chart'
+        ? '.txt,.json,.rces,.rce,.rcez,text/plain,application/json,application/octet-stream'
+        : 'audio/*';
       inp.style.display = 'none';
       document.body.appendChild(inp);
       inp.onchange = function () {
@@ -1590,10 +1635,10 @@
         if (kind === 'chart') {
           var r = new FileReader();
           r.onload = function () {
-            window.__webChartText = String(r.result || '');
+            window.__webChartData = r.result;
             window.onFilePicked('chart', f.size, f.name);
           };
-          r.readAsText(f);
+          r.readAsArrayBuffer(f);
         } else {
           window.__webAudioURL = URL.createObjectURL(f);
           window.onFilePicked('audio', f.size, f.name);

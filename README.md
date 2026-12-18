@@ -1,6 +1,6 @@
 # Rotaeno 慢速练习器（SlowPlay）
 
-一个**独立**的 Rotaeno 读谱/练谱小工具：导入你自己的 Rotaeno 谱面文本和音频，用 0.25–1.0 倍速慢慢看谱、跟打、调整节奏，并查看自己的早/晚偏差。
+一个**独立**的 Rotaeno 读谱/练谱小工具：导入你自己的 Rotaeno 谱面（官方 `.txt` 文本、RCE 的 `chart.json` 或 `.rces` 归档）和音频，用 0.25–1.0 倍速慢慢看谱、跟打、调整节奏，并查看自己的早/晚偏差。
 
 - 网页版（手机/电脑浏览器都能开）
 - Android APK（WebView 壳，可装到自己手机）
@@ -82,8 +82,8 @@ adb install -r build/RotaenoSlowPlay.apk
 
 ### 用法
 
-1. 点右上角 **谱面** → 选一个 Rotaeno 谱面文本（`.txt`，`# Version 2 / # BPM / # Speed / # Note` 格式）
-2. 点 **音频** → 选对应曲子的音频（`.mp3` / `.ogg` / `.m4a` / `.wav`）
+1. 点右上角 **谱面** → 选一个谱面文件：官方文本 `.txt`（`# Version 2 / # BPM / # Speed / # Note`）、RCE 的 `chart.json`，或 RCE 的 `.rces` 归档（自动提取里面的 `chart.json` 和内嵌音频）
+2. 点 **音频** → 选对应曲子的音频（`.mp3` / `.ogg` / `.m4a` / `.wav`）；如果刚选的是 `.rces` 且里面有 `track.*`，音频会自动一起载入，无需再选
 3. 把速度拉到 0.50×（默认就是 0.5），点 **播放**
 4. 音符飞到判定圈时在对应位置点/滑；旋转提示出现时往箭头方向转（开了陀螺仪就真转手机）
 5. 看偏差：右上角 **设置** → EARLY / LATE 直方图，或调「判定偏移」
@@ -100,13 +100,15 @@ adb install -r build/RotaenoSlowPlay.apk
 
 ## 谱面来源与格式
 
-程序只吃**文本格式**，谱面需要自己提供；官方谱面受版权保护，不内置、不提供下载。常见获取方式：
+谱面需要自己提供；官方谱面受版权保护，不内置、不提供下载。可用的输入：
 
-1. 用 [RotaenoChartTool](https://github.com/adashi521/RotaenoChartTool) 或 Rotaeno Chart Editor (RCE) 打开/导出谱面，另存为 `.txt`
-2. 自己按格式手写（见下）
-3. 使用你**自己** APK 里的谱面还原（见 [把你自己 APK 里的谱面还原成 txt](#把你自己-apk-里的谱面还原成-txt本地解密)，还原结果请勿分发）
+1. 官方文本 `.txt`（`# Version 2` 格式）
+2. [RotaenoChartTool](https://github.com/adashi521/RotaenoChartTool) 导出的 `.txt`
+3. Rotaeno Chart Editor (RCE) 的 `chart.json` 或 `.rces` 归档（`RCE\0` 未压缩 / `RCEZ` zlib 压缩；内含 `chart.json` 与 `track.*` 音频）
+4. 自己按格式手写（见下）
+5. 使用你**自己** APK 里的谱面还原（见 [把你自己 APK 里的谱面还原成 txt](#把你自己-apk-里的谱面还原成-txt本地解密)，还原结果请勿分发）
 
-格式（示例见 [sample_chart.txt](sample_chart.txt)）：
+文本格式（示例见 [sample_chart.txt](sample_chart.txt)）：
 
 ```
 # Version 2
@@ -122,14 +124,17 @@ adb install -r build/RotaenoSlowPlay.apk
 1,1600,70                        ← Flick:   type, 时间(ms), 角度(°)
 2,3200,60,2,120,4,5,50,50        ← Slide:   type, 时间, 角度, 类型(2 小/3 大), 结束角度, snap, amount, 前曲率, 后曲率
 4,5800,90,180,0,0                ← Rotate:  type, 时间, 角度, delta, 前曲率, 后曲率
-5,4600,90                        ← Catch:   type, 时间(ms), 角度(°)
+5,4600,90                        ← Catch:   type, 时间(ms), 第3数=0/1 时为左右侧标记，否则当角度(°)
 ```
 
 - `type`：0 Tap / 1 Flick / 2 Slide / 4 Rotate / 5 Catch / 6 Bomb / 11 Trail / 21 Bomb(Free)；不带 type 的旧格式也兼容
 - 谱面时间单位自动识别：若最后一个音符时间 < 1000，则按「秒」解释并换算为毫秒
-- **Slide 当前解析为推断结果**：按 `amount` 展开为 `amount` 个节点，节点间隔 `(60000/bpm)/snap`，角度在 `deg`→`endDeg` 间沿最短弧插值；命中按节点逐次判定，整条 Slide 计分权重仍为 0.25
+- **Slide** 按 RCE 的算法展开：`amount` 个节点含头节点，节点 `i`（i=0..amount-1）时间 `round_bankers(time + (60/bpm/snap)*1000*i)`，角度用曲率贝塞尔 `get_y_from_x(start,end,prevCurv,nextCurv,i/amount)` 求；命中按节点逐次判定，整条 Slide 计分权重仍为 0.25
+- **Catch**：官方格式第 3 数是侧别（0/1），角度由 Trail 引导线算出（`get_catch_degree`，右侧 +180°）；旧式直接把该数当角度
+- **Trail（type 11）与 Rotate 的 delta/曲率**：用于计算引导线、Catch 角度（与 RCE `TrailCalculator` 同算法）
 - **Rotate** 只作为旋转指令显示，不参与判定、连击和分数
 - 判定窗为近似值（Tap 约 ±40/±50/±80/±130 ms 等），不是官方判定
+- 解析逻辑移植自开源项目 [RotaenoChartEditor](https://github.com/RotaBotOrg/RotaenoChartEditor)（Rust 源码），尚未用真实官方谱面逐条核对
 
 ## 把你自己 APK 里的谱面还原成 txt（本地解密）
 
@@ -152,7 +157,7 @@ python tools/chart_unpack.py --selftest      # 自检
 rotaeno-slowplay/
 ├─ android/
 │  ├─ assets/www/index.html   网页版全部逻辑（DOM + Canvas 2D + 音频 + 陀螺仪视图），APK 与网页共用
-│  ├─ assets/www/chart.js     谱面文本解析 + 判定窗
+│  ├─ assets/www/chart.js     谱面解析：官方 txt / RCE chart.json / .rces 归档提取 + 引导线/黄键节点/Catch 换算 + 判定窗 + 纯 JS zlib 解压
 │  ├─ src/com/rotaeno/slowplay/
 │  │  ├─ MainActivity.java    WebView、SAF 文件选择、JS 桥、SensorManager 旋转传感器
 │  │  └─ LocalFiles.java      拦截 https://appassets.local/ 映射到私有文件（带 Range，音频可 seek）
@@ -166,6 +171,7 @@ rotaeno-slowplay/
 │  ├─ chart_unpack.py         官方谱面解密还原（--selftest 自检）
 │  └─ fix_*.py, redraw_notes*.py  历史一次性调整脚本（已应用，通常不用再跑）
 ├─ tests/parse.test.mjs       谱面解析断言测试
+├─ tests/readers.test.mjs     RCE 读取器测试（贝塞尔/黄键节点/时间映射/引导线/Catch 侧别/归档解压）
 ├─ sample_chart.txt           演示用谱面
 ├─ build/
 │  ├─ RotaenoSlowPlay.apk     已构建 APK
@@ -189,6 +195,7 @@ python tools\serve_web.py --port 8000
 # 回归检查
 python tools\js_check.py
 node tests\parse.test.mjs
+node tests\readers.test.mjs
 python tools\chart_unpack.py --selftest
 
 # 交互探针（需要 Edge）
@@ -207,7 +214,7 @@ APK 构建依赖本机已有环境：`D:\Android\Sdk`（build-tools 36.0.0、pla
 ## 已知限制与待核实
 
 - 判定窗按 Rotaeno 公开数值**近似**，不要当作官方判定
-- **Slide 解析为推断**：节点间隔 `(60000/bpm)/snap`、节点数 `amount` 是否与官方谱面一致待真实谱面核实
+- **Slide / Catch / Trail 解析**已按 RCE 开源实现移植（贝塞尔曲率、`t=i/amount`、`snap` 间隔、`get_catch_degree`），但还没有用真实官方谱面逐条核对
 - **Rotate 环**：闭合进度目前按时间驱动（提前约 260ms 出现），是否应由设备旋转角度驱动待核实；时间取自录屏细帧
 - 没有完整的「设备旋转 → 音符世界坐标」物理模型，只是画面反向补偿
 - 陀螺仪坐标系因机型而异，转向反了用「旋转灵敏度」或先「校准为 0°」
@@ -223,4 +230,5 @@ APK 构建依赖本机已有环境：`D:\Android\Sdk`（build-tools 36.0.0、pla
 ## 相关链接
 
 - [RotaenoChartTool](https://github.com/adashi521/RotaenoChartTool) — 谱面工具（文本格式来源）
-- Rotaeno 中文维基 `User:ALFalpha/chartdata` — 谱面解密字段说明
+- [RotaenoChartEditor (RCE)](https://github.com/RotaBotOrg/RotaenoChartEditor) — 谱面编辑器，本项目的 RCE 读取/提取算法来源
+- Rotaeno 中文维基 `User:ALFalpha/chartdata` — 谱面格式/解密字段说明

@@ -5,10 +5,11 @@
 > 2026-12-16 用户指出 **黄键（Slide）和旋转键（Rotate）的走向/形态仍与真实游戏不符**，
 > 逐帧分析结论、代码位置、改法建议见 **`HANDOFF_CLAUDE.md`**（接手人先读它再看本文件）。
 > 2026-12-16 已按 HANDOFF 实现一版修正：Slide 展开为 `amount` 个节点（interval 推断 `(60000/bpm)/snap`、按 `snap` 等分弧段、沿弧顺时针/逆时针走向、屏幕轴对齐直立菱形、越近判定圈越大越亮）；Rotate 改为「击前 260ms 出现 → 两段粗弧从左右向上下闭合为整圈（带箭头）+ 24 个切向 chevron 内环 → 之后 600ms 淡出」，判定圈边缘 13 个同色切向 chevron（±0.45rad）；Rotate 不再进判定/统计；Slide 计分按节点拆分（每节点权重 0.25/n，整条仍 0.25）。旧备份 `build/index_before_slide_rotate_fix.html`。
+> 2026-12-18 应用户要求接入第三方读取/提取器：移植 RCE 的谱面读取算法到 `android/assets/www/chart.js`（Rust `chart/` 源码在 `.research/rce/`）：纯 JS zlib（zlib+raw）→ 解 `.rces`（`RCE\0`/`RCEZ`）归档取 `chart.json` + `track.*` 音频；文本 `# Note` 与 RCE chart.json 统一 `finalizeChart`：Speed 时间映射、Trail/Rotate 引导线 `TrailCalculator`、Slide 贝塞尔节点 `t=i/amount` + banker's rounding 时间、Catch 第3数 0/1 侧别→引导线角度、`amount<2 || snap==0` 不展开；Bomb(6/21) 仅文本谱支持（RCE 无）。index.html 的 `expandSlide` 用 `n.nodes`，新增 `loadChartFromData` + blob URL 内嵌音频，`onFilePicked` 走 `__webChartData`/XHR arraybuffer，webLayer accept 加 `.json,.rces,.rce,.rcez`，MainActivity 谱面 picker 改 `*/*`。tests 新增 `tests/readers.test.mjs`。官方 V2 txt 的 `EncryptedV2ChartString` 解密器（chart_unpack.py）是另一条路，RCE 源码里没有这部分。
 
 ## 现状
 
-- APK：`build/RotaenoSlowPlay.apk`（45,591 字节，debug 签名，已加 `android:screenOrientation="sensorLandscape"`）
+- APK：`build/RotaenoSlowPlay.apk`（53,783 字节，debug 签名，已加 `android:screenOrientation="sensorLandscape"`；2026-12-18 已重打包并核对 zip 内 `assets/www/index.html`、`chart.js` 与磁盘一致）
 - 网页版：`android/assets/www/index.html`（安卓 APK 与网页共用同一份；旧版备份在 `build/index_before_redesign.html`）
 - 视觉参考：录屏抽帧在 `build/gameui/video/`（`f_001..056.jpg`、`sheet_1..4.jpg`、`motion_sheet.jpg`），
   UI 参考截图 `build/gameui/ref_screenshot_willing_sacrifice.jpg`，音效/音符图标参考 `build/noteskin/`
@@ -31,12 +32,13 @@
 - `node tools/ui_probe.mjs`（CDP 探针，Edge headless）：验证 ☰ 开合、中心菱形暂停/继续、判定方式切换、自动演示开关、音符过滤、resize 适配
 - 截图：`build/ui_redesign/`（`t13..t60.png`、`v2_*.png`、`phone_demo.png`、`phone_home.png`、`portrait_home.png`、`probe_play.png`、`probe_panel.png`、`s3_*.png` 黄键、`r4_*.png` 旋转环、`t6_*.png` 修正后切向 chevron）
 - 2026-12-16 黄键/旋转键修正后：`python tools/js_check.py` OK；`node tests/parse.test.mjs` 通过；headless 帧图确认 Slide 沿弧展开、Rotate 环闭合动画与边缘 chevron 方向
+- 2026-12-18 RCE 读取器接入后：`node tests/readers.test.mjs` 通过（贝塞尔/时间映射/黄键节点/引导线/Catch 侧别/RCE\0+RCEZ 归档/RCE JSON）；`node tests/parse.test.mjs` 通过；`python tools/js_check.py` OK；`node tools/ui_probe.mjs` OK；临时探针用 headless Edge 加载真实 `.rces`（含 chart.json + WAV）成功显示 `RCE Probe [IN Lv.11] · 7 音符 …· trail 3`，内嵌音频可播放，截图 `build/ui_redesign/probe_rce.png`
 
 ## 待确认 / 可继续打磨
 
 1. 音符大小/比例是否再调（brief 里 `base = min(w,h)*0.055` 与现有 `drawNoteShape` 的系数对不上，现在是试出来的 `*0.36`；可在真实手机/官方截图对照）
 2. 白色引导线（谱面 type 11）是否要画
-3. Rotate 红蓝方向、Flick 朝向、Tap 环粗细是否与真机一致（本轮已把 Rotate 做成闭合进度环，红=CW/右、蓝=CCW/左）；待核实：环闭合由设备旋转角度还是时间驱动、Slide 节点间隔 `(60000/bpm)/snap` 与节点计数 `amount` 是否与官方谱面解析一致
+3. Rotate 红蓝方向、Flick 朝向、Tap 环粗细是否与真机一致（本轮已把 Rotate 做成闭合进度环，红=CW/右、蓝=CCW/左）；待核实：环闭合由设备旋转角度还是时间驱动、Slide 节点间隔 `(60000/bpm)/snap` 与节点计数 `amount` 是否与官方谱面解析一致。2026-12-18 起 Slide/Trail/Catch 已按 RCE 源码移植，仍待真实官方谱面逐条核对（Catch 侧别 → 引导线角度、Trail 引导线是否要绘制）
 4. 音符贴着中心/判定圈时与中心菱形暂停键的遮挡观感
 5. 设置面板里还可加：key 数/判定区域高亮等
 6. 真实手机安装后需确认：sensorLandscape、触摸命中、陀螺仪在本 UI 下的表现

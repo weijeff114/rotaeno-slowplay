@@ -236,7 +236,7 @@ public final class MainActivity extends Activity {
         boolean chart = "chart".equals(kind);
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(chart ? "text/plain" : "audio/*");
+                .setType(chart ? "*/*" : "audio/*");
         try {
             picking = true;
             startActivityForResult(intent, chart ? PICK_CHART : PICK_AUDIO);
