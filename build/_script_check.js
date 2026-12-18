@@ -209,6 +209,8 @@
     chart.notes.forEach(function (n) {
       // 旋转是指令不是判定点（是否计分待对照官方机制核实）——不进 S.notes/judgeNotes
       if (n.type === NOTE.ROTATE) return;
+      // 关掉的种类不进 S.notes：既不计分也不判定；bomb/trail 不受种类过滤影响
+      if (!n.bomb && n.type !== NOTE.TRAIL && !S.filters[kindKey(n.type)]) return;
       if (n.type === NOTE.SLIDE) {
         Sl++;
         var nodes = expandSlide(chart, n);
@@ -376,7 +378,23 @@
   }
   function onScreen(x, y) { return x >= 0 && x <= geom.w && y >= 0 && y <= geom.h; }
 
-  function hitAt(px, py) {
+  function pendingSlideNear(px, py) {
+    if (!S.chart || !S.playing || !S.filters.slide) return false;
+    var t = chartTime();
+    var m = Math.min(geom.w, geom.h);
+    var posTol = Math.max(46, m * 0.075);
+    for (var i = 0; i < S.judgeNotes.length; i++) {
+      var st = S.judgeNotes[i];
+      if (st.result || st.n.type !== NOTE.SLIDE) continue;
+      var dt = st.n.time - t;
+      if (dt < -400 || dt > 300) continue;
+      var hp = screenHitPoint(st.n);
+      if (Math.hypot(px - hp.x, py - hp.y) <= posTol * 1.15) return true;
+    }
+    return false;
+  }
+
+  function hitAt(px, py, onlySlide) {
     if (!S.chart || !S.playing) return;
     var t = chartTime();
     var m = Math.min(geom.w, geom.h);
@@ -389,6 +407,7 @@
       var st = S.judgeNotes[i];
       if (st.result) continue;
       if (!S.filters[kindKey(st.n.type)]) continue;
+      if (onlySlide && st.n.type !== NOTE.SLIDE) continue;
       var dt = st.n.time - t;
       if (dt < -200 || dt > 260) continue;
       var hp = screenHitPoint(st.n);
@@ -417,11 +436,11 @@
     for (var i = 0; i < S.judgeNotes.length; i++) {
       var st = S.judgeNotes[i];
       if (st.result) continue;
+      if (!S.filters[kindKey(st.n.type)]) continue;
       if (S.auto) {
         if (st.n.time <= t) judgeNote(st, 0);
         continue;
       }
-      if (!S.filters[kindKey(st.n.type)]) continue;
       var late = st.n.type === NOTE.CATCH ? 80 : 200;
       if (t > st.n.time + late && !st.autoMissed) {
         st.autoMissed = true;
@@ -924,7 +943,8 @@
   }
 
   function drawNotes(t) {
-    var travel = S.fallMs / S.speed;
+    var cs = (S.chart && RC.speedAt) ? RC.speedAt(S.chart, t) : 1;
+    var travel = S.fallMs / Math.max(0.05, S.speed * (cs || 1));
     var scale = S.noteScale / 11;
     for (var i = 0; i < S.notes.length; i++) {
       var st = S.notes[i];
@@ -1296,39 +1316,58 @@
   }
 
   /* ---------------- events ---------------- */
-  var touching = false, downX = 0, downY = 0, dragAngle = 0, dragging = false;
+  var pointers = {};
+  function canvasPoint(e) {
+    var rect = el.cv.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
   el.cv.addEventListener('pointerdown', function (e) {
     if (e.button !== undefined && e.button !== 0) return;
-    var rect = el.cv.getBoundingClientRect();
-    var px = e.clientX - rect.left, py = e.clientY - rect.top;
+    var pt = canvasPoint(e);
     var m = Math.min(geom.w, geom.h);
     var d = m * 0.058;
-    if (S.chart && Math.abs(px - geom.cx) + Math.abs(py - geom.cy) <= d * 1.05) {
+    if (S.chart && Math.abs(pt.x - geom.cx) + Math.abs(pt.y - geom.cy) <= d * 1.05) {
       togglePlay();
       return;
     }
-    touching = true; downX = px; downY = py;
-    dragAngle = S.viewAngle;
-    dragging = false;
-    el.cv.setPointerCapture(e.pointerId);
+    pointers[e.pointerId] = {
+      downX: pt.x, downY: pt.y, x: pt.x, y: pt.y,
+      dragging: false,
+      mode: pendingSlideNear(pt.x, pt.y) ? 'slide' : 'none',
+      dragAngle: S.viewAngle
+    };
+    try { el.cv.setPointerCapture(e.pointerId); } catch (err) {}
   });
   el.cv.addEventListener('pointermove', function (e) {
-    if (!touching) return;
-    var dx = e.clientX - downX, dy = e.clientY - downY;
-    if (!dragging && Math.hypot(dx, dy) > 14) dragging = true;
-    if (dragging) {
+    var p = pointers[e.pointerId];
+    if (!p) return;
+    var pt = canvasPoint(e);
+    p.x = pt.x; p.y = pt.y;
+    var dx = pt.x - p.downX, dy = pt.y - p.downY;
+    if (!p.dragging && Math.hypot(dx, dy) > 14) {
+      p.dragging = true;
+      if (p.mode === 'none') p.mode = 'rotate';
+    }
+    if (p.mode === 'slide') {
+      if (S.playing && S.filters.slide) hitAt(pt.x, pt.y, true);
+    } else if (p.dragging && p.mode === 'rotate') {
       var cx = geom.cx, cy = geom.cy;
-      var a0 = Math.atan2(downY - cy, downX - cx);
-      var a1 = Math.atan2(e.clientY - cy, e.clientX - cx);
-      S.viewAngle = dragAngle + normDiff(a1 - a0);
+      var a0 = Math.atan2(p.downY - cy, p.downX - cx);
+      var a1 = Math.atan2(pt.y - cy, pt.x - cx);
+      S.viewAngle = p.dragAngle + normDiff(a1 - a0);
       S.manualRot = S.viewAngle * 180 / Math.PI;
     }
   });
-  el.cv.addEventListener('pointerup', function (e) {
-    touching = false;
-    if (!dragging) hitAt(e.clientX - el.cv.getBoundingClientRect().left, e.clientY - el.cv.getBoundingClientRect().top);
-  });
-  el.cv.addEventListener('pointercancel', function () { touching = false; });
+  function pointerEnd(e) {
+    var p = pointers[e.pointerId];
+    if (!p) return;
+    delete pointers[e.pointerId];
+    var pt = canvasPoint(e);
+    if (!p.dragging) hitAt(pt.x, pt.y);
+    else if (p.mode === 'slide') hitAt(pt.x, pt.y, true);
+  }
+  el.cv.addEventListener('pointerup', pointerEnd);
+  el.cv.addEventListener('pointercancel', function (e) { delete pointers[e.pointerId]; });
   el.cv.addEventListener('dblclick', function () { S.viewAngle = 0; S.manualRot = 0; el.rot.value = '0'; el.rotVal.textContent = '0°'; });
 
   el.play.onclick = togglePlay;
@@ -1352,7 +1391,8 @@
     btn.onclick = function () {
       var k = btn.getAttribute('data-t');
       S.filters[k] = !S.filters[k];
-      btn.classList.toggle('on', S.filters[k]); persist(); 
+      btn.classList.toggle('on', S.filters[k]); persist();
+      if (S.chart) setChart(S.chart, S.chartName);
     };
   });
 
@@ -1492,7 +1532,7 @@
       if (typeof o.preserve === 'boolean') S.preserve = o.preserve;
       if (typeof o.metronome === 'boolean') S.metronome = o.metronome;
       if (typeof o.kind === 'string') S.kind = o.kind;
-      if (o.filters) S.filters = o.filters;
+      if (o.filters && typeof o.filters === 'object') S.filters = Object.assign({}, S.filters, o.filters);
     } catch (e) {}
   }
   function syncUI() {
