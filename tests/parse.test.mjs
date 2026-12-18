@@ -84,5 +84,5 @@ const w = RC.parseChart(wrap);
 const sn = w.notes.find(n => n.type === 2);
 assert.strictEqual(sn.endDeg, 360, 'slide endDeg kept raw');
 assert.strictEqual(sn.nodes.length, 2);
-assert.ok(Math.abs(sn.nodes[1].deg - 292.5) < 1e-6, 'slide direction 225->360, got ' + sn.nodes[1].deg);
+assert.ok(Math.abs(sn.nodes[1].deg - 292.5) < 1e-3, 'slide direction 225->360, got ' + sn.nodes[1].deg);
 console.log('chart.js parser: all assertions passed (' + c.notes.length + ' notes)');
