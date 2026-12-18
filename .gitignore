@@ -1,2 +1,10 @@
-﻿# Edge headless 调试时生成的临时浏览器配置（含 cookies / 登录数据），不进仓库
+# Edge headless 调试时生成的临时浏览器配置（含 cookies / 登录数据），不进仓库
 build/edge-profile/
+# 第三方参考源码 / 下载的研究资料
+.research/
+# 模拟器/真机测试临时生成的文件
+build/device_test/
+
+# 官方游戏 APK 与解包产物（体积大、版权素材）
+build/game_dl/
+

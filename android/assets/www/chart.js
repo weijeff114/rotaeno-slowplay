@@ -65,8 +65,10 @@
     if ((n === 9 && typed(nums) && nums[0] === 2) || (n === 8 && !typed(nums))) {
       var o = n === 9 ? 1 : 0;
       return {
-        type: NOTE.SLIDE, time: nums[o], deg: norm360(nums[o + 1]),
-        slideType: nums[o + 2], endDeg: norm360(nums[o + 3]),
+        // keep raw degrees: official charts use values like endDeg=360 to mean
+        // "continue clockwise", so normalizing here would flip the slide shape
+        type: NOTE.SLIDE, time: nums[o], deg: nums[o + 1],
+        slideType: nums[o + 2], endDeg: nums[o + 3],
         snap: nums[o + 4], amount: nums[o + 5],
         prevCurv: nums[o + 6], nextCurv: nums[o + 7]
       };
@@ -390,9 +392,9 @@
         chart.notes.push({ type: type, time: time, deg: norm360(deg) });
       } else if (type === 2 || type === 3) {
         chart.notes.push({
-          type: NOTE.SLIDE, time: time, deg: norm360(deg),
+          type: NOTE.SLIDE, time: time, deg: deg,
           slideType: aNum(n.slidetype != null ? n.slidetype : n.slideType, 2),
-          endDeg: norm360(aNum(n.end_degree != null ? n.end_degree : n.endDeg, deg)),
+          endDeg: aNum(n.end_degree != null ? n.end_degree : n.endDeg, deg),
           snap: aNum(n.snap, 0), amount: aNum(n.amount, 1),
           prevCurv: aNum(n.prev_curv != null ? n.prev_curv : n.prevCurv, 0),
           nextCurv: aNum(n.next_curv != null ? n.next_curv : n.nextCurv, 0)

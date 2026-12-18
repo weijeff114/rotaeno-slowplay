@@ -33,15 +33,19 @@
 - 截图：`build/ui_redesign/`（`t13..t60.png`、`v2_*.png`、`phone_demo.png`、`phone_home.png`、`portrait_home.png`、`probe_play.png`、`probe_panel.png`、`s3_*.png` 黄键、`r4_*.png` 旋转环、`t6_*.png` 修正后切向 chevron）
 - 2026-12-16 黄键/旋转键修正后：`python tools/js_check.py` OK；`node tests/parse.test.mjs` 通过；headless 帧图确认 Slide 沿弧展开、Rotate 环闭合动画与边缘 chevron 方向
 - 2026-12-18 RCE 读取器接入后：`node tests/readers.test.mjs` 通过（贝塞尔/时间映射/黄键节点/引导线/Catch 侧别/RCE\0+RCEZ 归档/RCE JSON）；`node tests/parse.test.mjs` 通过；`python tools/js_check.py` OK；`node tools/ui_probe.mjs` OK；临时探针用 headless Edge 加载真实 `.rces`（含 chart.json + WAV）成功显示 `RCE Probe [IN Lv.11] · 7 音符 …· trail 3`，内嵌音频可播放，截图 `build/ui_redesign/probe_rce.png`
+- 2026-12-19 真实官方谱面校验（从自己的 Rotaeno 3.0.0 `data.unity3d` 解出 427 个 txt，样本 `far-away [SP]` 516 音符）：全部解析成功；按 RCE 源码独立实现 Python 参照逐谱交叉验证 69,474 slides / 141,237 节点 / 52,023 catch，`max_deg_diff 5.7e-14`、无 missing；发现并修复 `chart.js` 对 slide `deg`/`endDeg` 做 `norm360` 导致 `endDeg=360` 方向反转的 bug（`tests/parse.test.mjs` 已加回归）；`tools/realchart_probe.mjs` 在 headless Edge 加载真实谱并播放正常（`build/ui_redesign/realchart_play.png`）。密钥获取：已登录游戏的模拟器/设备上 `purchasedItemData.Keys.main`（经 SHA256(TransmissionKeySalt+ObjectId) 包一层），解密脚本在本地产物 `build/game_dl/`（未入库，谱面数据在 `.research/charts/`）
+- 2026-12-18 真机（Android 17 模拟器 Pixel_8a，adb 操作，`tools/make_device_test_files.mjs` 生成测试 `.rces`/`chart.json`/WAV）验证：APK 安装启动正常、sensorLandscape 全屏横屏；`谱面` picker（`*/*`）可选 `.rces`/`.json`/`.txt`；`.rces`（RCEZ 归档 + 8s WAV）经 WebView 二进制 XHR + 解压加载：`Device RCE Probe [IN Lv.11] · 7 音符 · 时长 0:03.5 …`，内嵌音频自动加载并可播放（logcat 有 `requestAudioFocus`），中心菱形暂停/继续、工具栏自动收起、HUD、0.5x 播放正常；`chart.json` 与官方格式 `.txt`（sample_chart.txt → 16 音符，tap4/flick4/slide4/catch4，BPM120）经 picker 加载正常；`音频` picker（`audio/*`）单独选 WAV 可替换音频。截图：`build/ui_redesign/device_launch.png`、`device_rce_loaded.png`、`device_rce_play.png`、`device_rce_paused.png`、`device_txt_loaded.png`。未验证：陀螺仪（模拟器无法转屏测试）、真机触摸命中时序。
+- 备注（picker 调试教训）：`DocumentsUI` 的 `音频` picker 用 `audio/*`，非音频文件点不动；`谱面` picker 用 `*/*`。模拟器 2400x1080 横屏时 header 按钮随状态布局会移动，点「谱面」前先确认坐标（本轮误把 (2085,64) 点到「音频」导致排查半天）。
 
 ## 待确认 / 可继续打磨
 
 1. 音符大小/比例是否再调（brief 里 `base = min(w,h)*0.055` 与现有 `drawNoteShape` 的系数对不上，现在是试出来的 `*0.36`；可在真实手机/官方截图对照）
 2. 白色引导线（谱面 type 11）是否要画
-3. Rotate 红蓝方向、Flick 朝向、Tap 环粗细是否与真机一致（本轮已把 Rotate 做成闭合进度环，红=CW/右、蓝=CCW/左）；待核实：环闭合由设备旋转角度还是时间驱动、Slide 节点间隔 `(60000/bpm)/snap` 与节点计数 `amount` 是否与官方谱面解析一致。2026-12-18 起 Slide/Trail/Catch 已按 RCE 源码移植，仍待真实官方谱面逐条核对（Catch 侧别 → 引导线角度、Trail 引导线是否要绘制）
+3. Rotate 红蓝方向、Flick 朝向、Tap 环粗细是否与真机一致（本轮已把 Rotate 做成闭合进度环，红=CW/右、蓝=CCW/左）；待核实：环闭合由设备旋转角度还是时间驱动、Slide 节点间隔 `(60000/bpm)/snap` 与节点计数 `amount` 是否与官方谱面解析一致。2026-12-19 已用 427 个真实官方谱面与 RCE 参考实现交叉验证 Slide/Catch/Trail 解析一致；仍待对照游戏内表现：Trail 引导线是否要绘制、Catch/Trail 渲染观感
+   - **真实官方谱面核对流程（待用户提供素材）**：用 AssetStudio 从自己的 Rotaeno APK 包导出 MonoBehaviour 文本（含 `EncryptedV2ChartString`）→ `python tools\chart_unpack.py --in <导出目录> --out charts [--dll Assembly-CSharp.dll]` 还原 txt → 在练习器里打开并与 RCE 编辑器逐项比对音符/角度/时间
 4. 音符贴着中心/判定圈时与中心菱形暂停键的遮挡观感
 5. 设置面板里还可加：key 数/判定区域高亮等
-6. 真实手机安装后需确认：sensorLandscape、触摸命中、陀螺仪在本 UI 下的表现
+6. 真实手机安装后需确认：sensorLandscape、触摸命中、陀螺仪在本 UI 下的表现（模拟器已验证安装/横屏/选择器/加载/播放/暂停；陀螺仪与真机触控时序仍需真机）
 
 ## 怎么快速跑起来
 
