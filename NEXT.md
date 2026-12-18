@@ -1,0 +1,69 @@
+# 下次继续时的接力棒（2026-12-16 更新）
+
+> 2026-12-06 用户原话：「这个 ui 还是一言难尽，没有还原，今天先到这里，等期末搞完再来。」
+> 2026-12-16 用户提供了一段 56 秒游戏录屏，按 `UI_REDESIGN_BRIEF.md` 做了一版全屏 UI 还原。
+> 2026-12-16 用户指出 **黄键（Slide）和旋转键（Rotate）的走向/形态仍与真实游戏不符**，
+> 逐帧分析结论、代码位置、改法建议见 **`HANDOFF_CLAUDE.md`**（接手人先读它再看本文件）。
+> 2026-12-16 已按 HANDOFF 实现一版修正：Slide 展开为 `amount` 个节点（interval 推断 `(60000/bpm)/snap`、按 `snap` 等分弧段、沿弧顺时针/逆时针走向、屏幕轴对齐直立菱形、越近判定圈越大越亮）；Rotate 改为「击前 260ms 出现 → 两段粗弧从左右向上下闭合为整圈（带箭头）+ 24 个切向 chevron 内环 → 之后 600ms 淡出」，判定圈边缘 13 个同色切向 chevron（±0.45rad）；Rotate 不再进判定/统计；Slide 计分按节点拆分（每节点权重 0.25/n，整条仍 0.25）。旧备份 `build/index_before_slide_rotate_fix.html`。
+
+## 现状
+
+- APK：`build/RotaenoSlowPlay.apk`（45,591 字节，debug 签名，已加 `android:screenOrientation="sensorLandscape"`）
+- 网页版：`android/assets/www/index.html`（安卓 APK 与网页共用同一份；旧版备份在 `build/index_before_redesign.html`）
+- 视觉参考：录屏抽帧在 `build/gameui/video/`（`f_001..056.jpg`、`sheet_1..4.jpg`、`motion_sheet.jpg`），
+  UI 参考截图 `build/gameui/ref_screenshot_willing_sacrifice.jpg`，音效/音符图标参考 `build/noteskin/`
+- 本轮 UI 还原（按 `UI_REDESIGN_BRIEF.md`）：
+  - 全屏 canvas：判定圈半径 0.79·min(w,h)，白色主环 + 细外环，圈内模糊灰蓝曲绘底
+  - 音符从圆心向外飞（`r = R*(0.03+0.97*p)`），随接近判定圈放大（0.16→1.0）；音符尺寸 `base = min(w,h)*0.36*scale`（scale=noteScale/11）
+  - 顶部 HUD（画在 canvas 上）：7 位分数（前导零变暗）、FC/AP 菱形 + Clear Rate 条（70% 刻度）、曲名、Lv.、难度紫色底线
+  - 中心菱形暂停键（组合中显示连击 `P.`/`F.` 前缀、≥10 才显示）
+  - 命中点旋转判定文字（PERFECT+/PERFECT/GOOD，Miss 灰字）、命中粒子、同色扩散环
+  - 旋转提示：中心红/蓝 chevron 环 + 屏幕边缘同色 chevron 阵列；Catch 区域刻度弧 + 两侧三角
+  - 播放时 header/底部控制条自动收起，☰ 按钮展开；暂停自动显示；设置面板保留在「设置」sheet
+  - 判定默认「时机+位置」（按画面坐标命中判定圈附近），可切换「只看时机」
+  - 浏览器调试参数：`?demo=1`、`?auto=1`、`?rotate=1`（可组合）
+- 已实现的练习功能不变：0.25–1× 变速（保音调）、判定统计/直方图、A/B 循环、陀螺仪三档、校准、
+  设置持久化、本地导入谱面/音频、自动恢复、bomb 解析
+
+## 本轮验证
+
+- `python tools/js_check.py` OK；`node tests/parse.test.mjs` 通过
+- `node tools/ui_probe.mjs`（CDP 探针，Edge headless）：验证 ☰ 开合、中心菱形暂停/继续、判定方式切换、自动演示开关、音符过滤、resize 适配
+- 截图：`build/ui_redesign/`（`t13..t60.png`、`v2_*.png`、`phone_demo.png`、`phone_home.png`、`portrait_home.png`、`probe_play.png`、`probe_panel.png`、`s3_*.png` 黄键、`r4_*.png` 旋转环、`t6_*.png` 修正后切向 chevron）
+- 2026-12-16 黄键/旋转键修正后：`python tools/js_check.py` OK；`node tests/parse.test.mjs` 通过；headless 帧图确认 Slide 沿弧展开、Rotate 环闭合动画与边缘 chevron 方向
+
+## 待确认 / 可继续打磨
+
+1. 音符大小/比例是否再调（brief 里 `base = min(w,h)*0.055` 与现有 `drawNoteShape` 的系数对不上，现在是试出来的 `*0.36`；可在真实手机/官方截图对照）
+2. 白色引导线（谱面 type 11）是否要画
+3. Rotate 红蓝方向、Flick 朝向、Tap 环粗细是否与真机一致（本轮已把 Rotate 做成闭合进度环，红=CW/右、蓝=CCW/左）；待核实：环闭合由设备旋转角度还是时间驱动、Slide 节点间隔 `(60000/bpm)/snap` 与节点计数 `amount` 是否与官方谱面解析一致
+4. 音符贴着中心/判定圈时与中心菱形暂停键的遮挡观感
+5. 设置面板里还可加：key 数/判定区域高亮等
+6. 真实手机安装后需确认：sensorLandscape、触摸命中、陀螺仪在本 UI 下的表现
+
+## 怎么快速跑起来
+
+```powershell
+cd C:\Users\weizh\Documents\deepseek-harness\default-workspace\rotaeno-slowplay
+
+# 网页版预览（改 index.html 立刻看到）
+python tools\serve_web.py --port 8000      # 或双击 start_server.bat
+# 演示：http://127.0.0.1:8000/?demo=1&auto=1&rotate=1
+
+# 交互探针（需要 Edge）
+node tools\ui_probe.mjs
+
+# 重新打包 APK（改 www 后必须重打包才进 APK）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+
+# 回归检查
+python tools\js_check.py
+node tests\parse.test.mjs
+python tools\chart_unpack.py --selftest
+```
+
+## 注意
+
+- 谱面来源：用户自己的 APK（`data.unity3d` → AssetStudio → `chart_unpack.py`），**不要分发解出的谱面**。
+- 旧版备份：`build/index_before_redesign.html`；UI 补丁脚本 `tools/redesign_ui.py`（一次性，已应用）。
+- 后台服务不要再注册成计划任务（用户已要求关掉开机自启）。

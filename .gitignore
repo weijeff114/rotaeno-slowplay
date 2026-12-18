@@ -1,0 +1,2 @@
+﻿# Edge headless 调试时生成的临时浏览器配置（含 cookies / 登录数据），不进仓库
+build/edge-profile/
