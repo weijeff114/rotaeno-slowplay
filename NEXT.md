@@ -1,4 +1,6 @@
-# 下次继续时的接力棒（2026-12-16 更新）
+# 下次继续时的接力棒（2026-12-19 更新）
+
+> 2026-12-19 官方谱面曲库：从 Rotaeno 3.0.0 (4026) APK 的 `data.unity3d` 解出基础谱面 426 张（108 首：106 首 I–IV + far-away [SP] + IEOpella [2 Player]），另有约 1405 张曲包谱面密文因账号未购曲包拿不到 paidItemId 密钥。新增 `tools/build_chart_library.py` 把 `.research/charts/*.txt` 整理成 `android/assets/www/charts/<slug>__<难度>.txt` + `official_charts.json`（均已 gitignore，勿提交/分发）；index.html 头部新增「曲库」按钮与可搜索弹窗（按难度一键载入）；Android 端 `MainActivity.shouldInterceptRequest` 增加 `https://appassets.local/www/` 路由，`LocalFiles.serveAsset` 从 assets/www 读取静态文件；网页版需经 `serve_web.py`/APK 打开（file:// 不能 fetch）。新增 `tools/library_probe.mjs`（自带 http server + Edge CDP）验证 426 张曲库、`After Rain [IV]`（486 音符）与 `Far Away [SP]` 载入播放；`js_check`/`parse.test`/`readers.test`/`ui_probe` 全部通过。
 
 > 2026-12-06 用户原话：「这个 ui 还是一言难尽，没有还原，今天先到这里，等期末搞完再来。」
 > 2026-12-16 用户提供了一段 56 秒游戏录屏，按 `UI_REDESIGN_BRIEF.md` 做了一版全屏 UI 还原。

@@ -8,3 +8,7 @@ build/device_test/
 # 官方游戏 APK 与解包产物（体积大、版权素材）
 build/game_dl/
 
+
+# 本地生成的官方谱面曲库（版权内容，勿分发）
+android/assets/www/charts/
+android/assets/www/official_charts.json

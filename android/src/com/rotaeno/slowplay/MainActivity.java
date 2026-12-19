@@ -89,6 +89,10 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
                 if ("https".equalsIgnoreCase(scheme) && "appassets.local".equalsIgnoreCase(uri.getAuthority())) {
+                    String path = uri.getPath();
+                    if (path != null && path.startsWith("/www/")) {
+                        return LocalFiles.serveAsset(getAssets(), path.substring("/www/".length()));
+                    }
                     return LocalFiles.serve(getFilesDir(), request,
                             getPreferences(MODE_PRIVATE).getString("audioMime", "audio/mpeg"));
                 }

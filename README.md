@@ -19,6 +19,7 @@
 - **A/B 循环**：设 A/B 两点循环练一段
 - **判定方式**：「时机+位置」（默认，需在判定圈对应位置命中）或「只看时机」
 - **音符过滤**：Tap / Flick / Slide / Catch / Rotate 可单独开关
+- **官方谱面曲库**：把本地已还原的官方谱面整理成曲库后，点「曲库」按曲名/曲师搜索、按难度一键载入（见下文）
 - **自动演示**：按谱面自动打一遍，先看清节奏型
 - **节拍器**：按谱面 BPM 打 click
 - **判定偏移**：-150 ~ +150 ms 调校
@@ -134,7 +135,7 @@ adb install -r build/RotaenoSlowPlay.apk
 - **Trail（type 11）与 Rotate 的 delta/曲率**：用于计算引导线、Catch 角度（与 RCE `TrailCalculator` 同算法）
 - **Rotate** 只作为旋转指令显示，不参与判定、连击和分数
 - 判定窗为近似值（Tap 约 ±40/±50/±80/±130 ms 等），不是官方判定
-- 解析逻辑移植自开源项目 [RotaenoChartEditor](https://github.com/RotaBotOrg/RotaenoChartEditor)（Rust 源码），尚未用真实官方谱面逐条核对
+- 解析逻辑移植自开源项目 [RotaenoChartEditor](https://github.com/RotaBotOrg/RotaenoChartEditor)（Rust 源码）；已用 426 张官方谱面（108 首歌）与 RCE 参考算法交叉核对：黄键节点 141,237 个、Catch 换算 52,023 个全部一致（最大角度误差 < 1e-13）
 
 ## 把你自己 APK 里的谱面还原成 txt（本地解密）
 
@@ -151,16 +152,33 @@ python tools/chart_unpack.py --selftest      # 自检
 
 脚本只读本机文件，不联网、不改游戏、不上传任何东西。**还原出来的官方谱面请只自己练，不要分发。**
 
+### 本地曲库（一条命令整理全部已还原谱面）
+
+```powershell
+# 把 .research/charts/*.txt 整理成网页可用的曲库（426 张 / 108 首）
+python tools\build_chart_library.py
+```
+
+- 产物：`android/assets/www/charts/<slug>__<难度>.txt` 和 `android/assets/www/official_charts.json`
+- 这些产物已加进 `.gitignore`，**不要提交、不要公开分发**
+- 曲名 / 曲师 / 难度等级来自 `song_data.db`（默认找 `D:\RotaBot-main\...\rotaeno\database\song_data.db`，可用 `--songdb` 指定；匹配不到时用 slug 兜底）
+- 网页版 / APK 里点右上角「曲库」→ 搜索 → 点难度按钮载入；谱面库里只包含 I–IV 常规难度与 `SP` / `2 Player` 特殊谱
+- 网页版需通过 `tools/serve_web.py` 或 APK 打开（纯 `file://` 下 fetch 被浏览器拦截）；APK 内通过 `https://appassets.local/www/` 读取静态资源
+- 打包 APK 会把本地曲库一起打进去，**生成的 APK 也含版权内容，不要公开发布**
+- 官方 APK 的 `data.unity3d` 里还有约 1405 张曲包谱面密文，密钥随账号已购曲包下发（仅 `main` 可解 426 张），本脚本不会绕过该机制
+
 ## 项目结构
 
 ```
 rotaeno-slowplay/
 ├─ android/
-│  ├─ assets/www/index.html   网页版全部逻辑（DOM + Canvas 2D + 音频 + 陀螺仪视图），APK 与网页共用
+│  ├─ assets/www/index.html   网页版全部逻辑（DOM + Canvas 2D + 音频 + 陀螺仪视图 + 本地曲库弹窗），APK 与网页共用
 │  ├─ assets/www/chart.js     谱面解析：官方 txt / RCE chart.json / .rces 归档提取 + 引导线/黄键节点/Catch 换算 + 判定窗 + 纯 JS zlib 解压
+│  ├─ assets/www/official_charts.json  本地曲库清单（生成物，已 gitignore）
+│  ├─ assets/www/charts/      本地曲库谱面 txt（生成物，已 gitignore）
 │  ├─ src/com/rotaeno/slowplay/
-│  │  ├─ MainActivity.java    WebView、SAF 文件选择、JS 桥、SensorManager 旋转传感器
-│  │  └─ LocalFiles.java      拦截 https://appassets.local/ 映射到私有文件（带 Range，音频可 seek）
+│  │  ├─ MainActivity.java    WebView、SAF 文件选择、JS 桥、SensorManager 旋转传感器、/www/ 静态资源路由
+│  │  └─ LocalFiles.java      拦截 https://appassets.local/ 映射到私有文件（带 Range，音频可 seek）与 assets/www 静态文件
 │  └─ AndroidManifest.xml
 ├─ ios/RotaenoSlowPlay/       SwiftUI 壳：WKWebView + CoreMotion 姿态写入 JS
 ├─ tools/
@@ -169,6 +187,9 @@ rotaeno-slowplay/
 │  ├─ ui_probe.mjs            Edge headless + CDP 交互探针（截图/按钮/面板/过滤/resize）
 │  ├─ js_check.py             index.html 内联脚本语法检查
 │  ├─ chart_unpack.py         官方谱面解密还原（--selftest 自检）
+│  ├─ build_chart_library.py  把已还原的 txt 整理成网页曲库（charts/ + official_charts.json）
+│  ├─ library_probe.mjs       Edge headless + CDP 曲库弹窗/载入探针（自带本地 http 服务）
+│  ├─ realchart_probe.mjs     用 __webChartText 注入加载单张真实官方谱面的探针
 │  └─ fix_*.py, redraw_notes*.py  历史一次性调整脚本（已应用，通常不用再跑）
 ├─ tests/parse.test.mjs       谱面解析断言测试
 ├─ tests/readers.test.mjs     RCE 读取器测试（贝塞尔/黄键节点/时间映射/引导线/Catch 侧别/归档解压）
@@ -200,6 +221,8 @@ python tools\chart_unpack.py --selftest
 
 # 交互探针（需要 Edge）
 node tools\ui_probe.mjs
+# 曲库探针（先运行 build_chart_library.py；自带 http 服务，验证弹窗、搜索、载入、播放）
+node tools\library_probe.mjs
 
 # 重新打包 APK（改 android\assets\www 后必须重打包）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
@@ -225,7 +248,7 @@ APK 构建依赖本机已有环境：`D:\Android\Sdk`（build-tools 36.0.0、pla
 
 ## 合规声明
 
-只读你自己选中的文件、无网络权限、不碰游戏进程；本项目不包含任何 Rotaeno 官方资源（谱面、贴图、音频）。请不要把用练习器打出的成绩当作正常游玩成绩提交排行榜，还原出的官方谱面请勿分发。
+只读你自己选中的文件、无网络权限、不碰游戏进程；仓库不包含任何 Rotaeno 官方资源（谱面、贴图、音频）。本地生成的 `charts/` 与 `official_charts.json` 已加入 `.gitignore`，还原出的官方谱面及包含它们的本地 APK 请勿分发。请不要把用练习器打出的成绩当作正常游玩成绩提交排行榜。
 
 ## 相关链接
 

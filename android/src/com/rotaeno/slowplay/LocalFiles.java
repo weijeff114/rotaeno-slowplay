@@ -85,6 +85,36 @@ final class LocalFiles {
         }
     }
 
+    /** 从 APK 的 assets/www/ 里读取本地曲库静态文件（index.html 的 JS 用 https://appassets.local/www/... 访问）。 */
+    static WebResourceResponse serveAsset(android.content.res.AssetManager assets, String assetPath) {
+        try {
+            InputStream in = assets.open("www/" + assetPath);
+            String mime = mimeOf(assetPath);
+            String encoding = (mime.startsWith("text/") || mime.equals("application/json")
+                    || mime.equals("application/javascript")) ? "UTF-8" : null;
+            return response(mime, encoding, 200, "OK", headers(), in);
+        } catch (IOException e) {
+            return error(404, "Not Found");
+        }
+    }
+
+    private static String mimeOf(String path) {
+        String l = path.toLowerCase(java.util.Locale.US);
+        if (l.endsWith(".json")) return "application/json";
+        if (l.endsWith(".txt")) return "text/plain";
+        if (l.endsWith(".html")) return "text/html";
+        if (l.endsWith(".js")) return "application/javascript";
+        if (l.endsWith(".css")) return "text/css";
+        if (l.endsWith(".png")) return "image/png";
+        if (l.endsWith(".jpg") || l.endsWith(".jpeg")) return "image/jpeg";
+        if (l.endsWith(".svg")) return "image/svg+xml";
+        if (l.endsWith(".wav")) return "audio/wav";
+        if (l.endsWith(".mp3")) return "audio/mpeg";
+        if (l.endsWith(".ogg")) return "audio/ogg";
+        if (l.endsWith(".m4a")) return "audio/mp4";
+        return "application/octet-stream";
+    }
+
     private static String requestHeader(WebResourceRequest request, String name) {
         for (Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
             if (name.equalsIgnoreCase(header.getKey())) return header.getValue();
