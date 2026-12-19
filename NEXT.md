@@ -1,6 +1,7 @@
-# 下次继续时的接力棒（2026-12-19 更新）
+﻿# 下次继续时的接力棒（2026-12-19 更新）
 
 > 2026-12-19 官方谱面曲库：从 Rotaeno 3.0.0 (4026) APK 的 `data.unity3d` 解出基础谱面 426 张（108 首：106 首 I–IV + far-away [SP] + IEOpella [2 Player]），另有约 1405 张曲包谱面密文因账号未购曲包拿不到 paidItemId 密钥。新增 `tools/build_chart_library.py` 把 `.research/charts/*.txt` 整理成 `android/assets/www/charts/<slug>__<难度>.txt` + `official_charts.json`（均已 gitignore，勿提交/分发）；index.html 头部新增「曲库」按钮与可搜索弹窗（按难度一键载入）；Android 端 `MainActivity.shouldInterceptRequest` 增加 `https://appassets.local/www/` 路由，`LocalFiles.serveAsset` 从 assets/www 读取静态文件；网页版需经 `serve_web.py`/APK 打开（file:// 不能 fetch）。新增 `tools/library_probe.mjs`（自带 http server + Edge CDP）验证 426 张曲库、`After Rain [IV]`（486 音符）与 `Far Away [SP]` 载入播放；`js_check`/`parse.test`/`readers.test`/`ui_probe` 全部通过。
+> 2026-12-19 Android 曲库验证：Pixel_8a（android-37.1，swiftshader）安装含曲库的 APK 后「曲库」弹窗正常（108 首 / 426 张，`https://appassets.local/www/official_charts.json` 与 `/www/charts/` 路由可用），载入 `After Rain [I]`（184 音符）并播放成功，截图 `build/ui_redesign/library_android_*.png`。Pixel_API34（Android 14）上启动 / 装载该 APK 时 qemu 多次 0xc0000005 崩溃，原因未明。含曲库 APK 只留在本地 `build/game_dl/RotaenoSlowPlay_library.apk`（不提交，避免分发官方谱面）。
 
 > 2026-12-06 用户原话：「这个 ui 还是一言难尽，没有还原，今天先到这里，等期末搞完再来。」
 > 2026-12-16 用户提供了一段 56 秒游戏录屏，按 `UI_REDESIGN_BRIEF.md` 做了一版全屏 UI 还原。
