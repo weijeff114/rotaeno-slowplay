@@ -1770,12 +1770,14 @@
       shown++;
       var diffs = (s.charts || []).map(function (c) {
         var lv = (c.lv != null) ? '<small>Lv.' + libEsc(c.lv) + '</small>' : '';
-        return '<button class="libdiff" data-f="' + libEsc(c.f) + '" data-n="' + libEsc((s.title || s.id) + ' [' + c.d + ']') + '">' + libEsc(c.d) + lv + '</button>';
+        return '<button class="libdiff" data-f="' + libEsc(c.f) + '" data-n="' + libEsc((s.title || s.id) + ' [' + c.d + ']') + '" data-a="' + libEsc(s.audio || '') + '" data-t="' + libEsc(s.title || s.id) + '">' + libEsc(c.d) + lv + '</button>';
       }).join('');
       html.push('<div class="libsong"><div class="t">' + libEsc(s.title || s.id) + '</div><div class="a">' + libEsc(s.artist || '') + '</div><div class="libdiffs">' + diffs + '</div></div>');
     });
     lib.list.innerHTML = html.join('');
-    lib.hint.textContent = '共 ' + songs.length + ' 首歌 / ' + libCountCharts(songs) + ' 张谱面' + (q ? ' · 匹配 ' + shown + ' 首' : '') + ' · 点击难度载入（谱面来自本地还原，请勿分发）';
+    var withAudio = 0;
+    songs.forEach(function (s) { if (s.audio) withAudio++; });
+    lib.hint.textContent = '共 ' + songs.length + ' 首歌 / ' + libCountCharts(songs) + ' 张谱面' + (withAudio ? ' · 已配套音频 ' + withAudio + ' 首' : '') + (q ? ' · 匹配 ' + shown + ' 首' : '') + ' · 点击难度载入（谱面来自本地还原，请勿分发）';
   }
   var libBase = (window.AndroidBridge && window.AndroidBridge.getAppVersion) ? 'https://appassets.local/www/' : '';
   function libOpen() {
@@ -1797,7 +1799,8 @@
     });
   }
   function libClose() { lib.modal.classList.remove('open'); }
-  function libLoadFile(file, title) {
+  var libAudioLoaded = false;
+  function libLoadFile(file, title, audio, songTitle) {
     if (!file) return;
     setInfo('读取谱面中…');
     libClose();
@@ -1807,8 +1810,17 @@
     }).then(function (text) {
       el.banner.style.display = 'none';
       S.chartName = title || file;
-      try { loadChartFromText(text, title || file); }
-      catch (e) { setInfo('谱面解析失败: ' + e.message); }
+      try {
+        loadChartFromText(text, title || file);
+        if (audio) {
+          setAudioSource(libBase + 'audio/' + encodeURIComponent(audio), (songTitle || title || file) + ' · 音频', false);
+          libAudioLoaded = true;
+        } else if (libAudioLoaded && S.audio) {
+          try { S.audio.pause(); S.audio.removeAttribute('src'); S.audio.load(); } catch (e) {}
+          S.audioName = '';
+          libAudioLoaded = false;
+        }
+      } catch (e) { setInfo('谱面解析失败: ' + e.message); }
     }).catch(function (e) {
       setInfo('曲库谱面读取失败（' + e.message + '）；需要 http 或 APK 打开，file:// 下无法 fetch');
     });
@@ -1821,7 +1833,7 @@
     var t = e.target;
     while (t && t !== lib.list && !(t.classList && t.classList.contains('libdiff'))) t = t.parentNode;
     if (!t || t === lib.list) return;
-    libLoadFile(t.getAttribute('data-f'), t.getAttribute('data-n'));
+    libLoadFile(t.getAttribute('data-f'), t.getAttribute('data-n'), t.getAttribute('data-a'), t.getAttribute('data-t'));
   };
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && lib.modal.classList.contains('open')) libClose();
@@ -2016,6 +2028,24 @@
     });
   })();
 
+  // 调试/自动测试钩子（不影响正常功能）
+  window.__slowplayDebug = function () {
+    try {
+      return {
+        chartName: S.chartName || '',
+        audioName: S.audioName || '',
+        rate: S.rate,
+        playing: !!S.playing,
+        hasAudio: !!(S.audio && S.audio.currentSrc),
+        audioTime: (S.audio && isFinite(S.audio.currentTime)) ? S.audio.currentTime : null,
+        audioRate: (S.audio && isFinite(S.audio.playbackRate)) ? S.audio.playbackRate : null,
+        audioReady: (S.audio && S.audio.readyState >= 2) ? true : false,
+        chartTime: chartTime(),
+        duration: duration(),
+        chartNotes: S.notes ? S.notes.length : 0
+      };
+    } catch (e) { return { error: String(e) }; }
+  };
   window.resize = resize;
   boot();
 })();

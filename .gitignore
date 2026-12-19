@@ -12,3 +12,10 @@ build/game_dl/
 # 本地生成的官方谱面曲库（版权内容，勿分发）
 android/assets/www/charts/
 android/assets/www/official_charts.json
+
+# 官方曲库音频（本地还原，勿提交/分发）
+android/assets/www/audio/
+
+# Python 缓存
+tools/__pycache__/
+__pycache__/

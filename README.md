@@ -152,19 +152,22 @@ python tools/chart_unpack.py --selftest      # 自检
 
 脚本只读本机文件，不联网、不改游戏、不上传任何东西。**还原出来的官方谱面请只自己练，不要分发。**
 
-### 本地曲库（一条命令整理全部已还原谱面）
+### 本地曲库（一条命令整理全部已还原谱面 + 自动配套音频）
 
 ```powershell
-# 把 .research/charts/*.txt 整理成网页可用的曲库（426 张 / 108 首）
+# 1) 从官方 APK 抽出基础曲库 108 首歌的完整版音频，转成 128k AAC .m4a（约 230 MB，需 UnityPy + ffmpeg）
+python tools\extract_song_audio.py
+# 2) 把 .research/charts/*.txt 整理成网页可用的曲库（426 张 / 108 首，并写入每首歌的 audio 字段）
 python tools\build_chart_library.py
 ```
 
-- 产物：`android/assets/www/charts/<slug>__<难度>.txt` 和 `android/assets/www/official_charts.json`
+- 产物：`android/assets/www/charts/<slug>__<难度>.txt`、`android/assets/www/audio/<id>.m4a` 和 `android/assets/www/official_charts.json`
 - 这些产物已加进 `.gitignore`，**不要提交、不要公开分发**
 - 曲名 / 曲师 / 难度等级来自 `song_data.db`（默认找 `D:\RotaBot-main\...\rotaeno\database\song_data.db`，可用 `--songdb` 指定；匹配不到时用 slug 兜底）
-- 网页版 / APK 里点右上角「曲库」→ 搜索 → 点难度按钮载入；谱面库里只包含 I–IV 常规难度与 `SP` / `2 Player` 特殊谱
+- 网页版 / APK 里点右上角「曲库」→ 搜索 → 点难度按钮载入；**载入时会自动配套对应歌曲音频**，速度滑条（0.25–1.0x）通过 `audio.playbackRate` 同时放慢音频与谱面
+- 音频提取脚本读取 APK 里 `songs/<slug>/songfull-*.bundle`（以及 `song/<slug>/song-full_*.bundle`）里的 Unity AudioClip（Vorbis），经 ffmpeg 转 AAC；不支持/缺失的曲目会写 `audio: null`，可照常只用谱面
 - 网页版需通过 `tools/serve_web.py` 或 APK 打开（纯 `file://` 下 fetch 被浏览器拦截）；APK 内通过 `https://appassets.local/www/` 读取静态资源
-- 打包 APK 会把本地曲库一起打进去，**生成的 APK 也含版权内容，不要公开发布**
+- 打包 APK 会把本地曲库（谱面 + 音频）一起打进去，**生成的 APK 也含版权内容，不要公开发布**
 - 官方 APK 的 `data.unity3d` 里还有约 1405 张曲包谱面密文，密钥随账号已购曲包下发（仅 `main` 可解 426 张），本脚本不会绕过该机制
 
 ## 项目结构
@@ -176,6 +179,7 @@ rotaeno-slowplay/
 │  ├─ assets/www/chart.js     谱面解析：官方 txt / RCE chart.json / .rces 归档提取 + 引导线/黄键节点/Catch 换算 + 判定窗 + 纯 JS zlib 解压
 │  ├─ assets/www/official_charts.json  本地曲库清单（生成物，已 gitignore）
 │  ├─ assets/www/charts/      本地曲库谱面 txt（生成物，已 gitignore）
+│  ├─ assets/www/audio/       本地曲库歌曲音频 .m4a（生成物，已 gitignore）
 │  ├─ src/com/rotaeno/slowplay/
 │  │  ├─ MainActivity.java    WebView、SAF 文件选择、JS 桥、SensorManager 旋转传感器、/www/ 静态资源路由
 │  │  └─ LocalFiles.java      拦截 https://appassets.local/ 映射到私有文件（带 Range，音频可 seek）与 assets/www 静态文件
@@ -187,8 +191,9 @@ rotaeno-slowplay/
 │  ├─ ui_probe.mjs            Edge headless + CDP 交互探针（截图/按钮/面板/过滤/resize）
 │  ├─ js_check.py             index.html 内联脚本语法检查
 │  ├─ chart_unpack.py         官方谱面解密还原（--selftest 自检）
-│  ├─ build_chart_library.py  把已还原的 txt 整理成网页曲库（charts/ + official_charts.json）
-│  ├─ library_probe.mjs       Edge headless + CDP 曲库弹窗/载入探针（自带本地 http 服务）
+│  ├─ build_chart_library.py  把已还原的 txt 整理成网页曲库（charts/ + official_charts.json + audio 字段）
+│  ├─ extract_song_audio.py   从官方 APK 的 AudioClip bundle 提取完整版歌曲音频并转 AAC .m4a
+│  ├─ library_probe.mjs       Edge headless + CDP 曲库探针（弹窗/搜索/载入/自动音频/0.5x 同步）
 │  ├─ realchart_probe.mjs     用 __webChartText 注入加载单张真实官方谱面的探针
 │  └─ fix_*.py, redraw_notes*.py  历史一次性调整脚本（已应用，通常不用再跑）
 ├─ tests/parse.test.mjs       谱面解析断言测试
@@ -221,7 +226,7 @@ python tools\chart_unpack.py --selftest
 
 # 交互探针（需要 Edge）
 node tools\ui_probe.mjs
-# 曲库探针（先运行 build_chart_library.py；自带 http 服务，验证弹窗、搜索、载入、播放）
+# 曲库探针（先运行 extract_song_audio.py 和 build_chart_library.py；自带 http 服务，验证弹窗、搜索、载入、自动音频、0.5x 同步）
 node tools\library_probe.mjs
 
 # 重新打包 APK（改 android\assets\www 后必须重打包）
@@ -248,7 +253,7 @@ APK 构建依赖本机已有环境：`D:\Android\Sdk`（build-tools 36.0.0、pla
 
 ## 合规声明
 
-只读你自己选中的文件、无网络权限、不碰游戏进程；仓库不包含任何 Rotaeno 官方资源（谱面、贴图、音频）。本地生成的 `charts/` 与 `official_charts.json` 已加入 `.gitignore`，还原出的官方谱面及包含它们的本地 APK 请勿分发。请不要把用练习器打出的成绩当作正常游玩成绩提交排行榜。
+只读你自己选中的文件、无网络权限、不碰游戏进程；仓库不包含任何 Rotaeno 官方资源（谱面、贴图、音频）。本地生成的 `charts/`、`audio/` 与 `official_charts.json` 已加入 `.gitignore`，还原出的官方谱面、音频及包含它们的本地 APK 请勿分发。请不要把用练习器打出的成绩当作正常游玩成绩提交排行榜。
 
 ## 相关链接
 

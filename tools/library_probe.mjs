@@ -17,7 +17,8 @@ const PORT = 8126;
 const CDP_PORT = 9335;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4', '.mp4': 'audio/mp4' };
 
 if (!existsSync(join(WWW, 'official_charts.json'))) {
   console.error('official_charts.json missing: run python tools/build_chart_library.py first');
@@ -79,7 +80,7 @@ function send(method, params = {}) {
   });
 }
 async function evalJs(expr) {
-  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true, userGesture: true });
   if (r.result && r.result.exceptionDetails) return { error: r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text };
   return r.result?.result?.value;
 }
@@ -115,12 +116,13 @@ async function pick(search, titleNeedle, label) {
     if (!b) return null;
     const n = b.getAttribute('data-n'); b.click(); return n;
   })()`);
-  await sleep(1200);
+  await sleep(1500);
   console.log(label, JSON.stringify(await evalJs(`({
     clicked: ${JSON.stringify(clicked)},
     info: document.getElementById('chartInfo').textContent,
     modalOpen: document.getElementById('libModal').classList.contains('open'),
-    bodyClass: document.body.className
+    bodyClass: document.body.className,
+    debug: window.__slowplayDebug ? window.__slowplayDebug() : null
   })`)));
   await shot(label + '_loaded.png');
 }
@@ -129,13 +131,22 @@ await pick('after rain', 'After Rain [IV]', 'library_afterrain');
 await evalJs(`document.getElementById('btnLib').click(); true`);
 await sleep(300);
 await pick('far', 'Far Away [SP]', 'library_far');
+// 验证自动配套音频 + 与谱面一起放慢：速度设为 0.5x 后播放，测 2s 内谱面时间推进约 1s
+await evalJs(`(() => { const s = document.getElementById('speed'); s.value = '0.5'; s.dispatchEvent(new Event('input')); return true; })()`);
+await sleep(200);
 await evalJs(`document.getElementById('btnPlay').click(); true`);
-await sleep(3000);
-console.log('PLAY', JSON.stringify(await evalJs(`({
-  time: document.getElementById('timeLabel').textContent,
-  stat: document.getElementById('stat').textContent,
-  playBtn: document.getElementById('btnPlay').textContent
-})`)));
+await sleep(1200);
+const t1 = await evalJs(`window.__slowplayDebug ? window.__slowplayDebug() : null`);
+await sleep(2000);
+const t2 = await evalJs(`window.__slowplayDebug ? window.__slowplayDebug() : null`);
+console.log('PLAY', JSON.stringify({
+  time: await evalJs(`document.getElementById('timeLabel').textContent`),
+  stat: await evalJs(`document.getElementById('stat').textContent`),
+  playBtn: await evalJs(`document.getElementById('btnPlay').textContent`),
+  t1, t2,
+  chartMsAdvanced: (t1 && t2 && typeof t1.chartTime === 'number' && typeof t2.chartTime === 'number') ? (t2.chartTime - t1.chartTime) : null,
+  audioRate: t2 && t2.audioRate
+}));
 await shot('library_play.png');
 
 ws.close();

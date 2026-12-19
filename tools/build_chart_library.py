@@ -182,6 +182,15 @@ def main() -> int:
         for k in ("id", "title", "artist", "charts"):
             pass
 
+    audio_dir = os.path.join(os.path.dirname(args.manifest), "audio")
+
+    def audio_for(sid: str):
+        for ext in (".m4a", ".ogg", ".mp3"):
+            p = os.path.join(audio_dir, sid + ext)
+            if os.path.exists(p) and os.path.getsize(p) > 10000:
+                return sid + ext
+        return None
+
     out_songs = []
     for slug in sorted(songs, key=lambda s: (songs[s]["title"] or s).lower()):
         s = songs[slug]
@@ -189,6 +198,7 @@ def main() -> int:
             "id": s["id"],
             "title": s["title"],
             "artist": s["artist"],
+            "audio": audio_for(s["id"]),
             "charts": s["charts"],
         })
     manifest = {
